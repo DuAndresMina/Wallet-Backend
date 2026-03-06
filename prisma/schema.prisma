@@ -1,0 +1,221 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  email         String   @unique @db.VarChar(255)
+  password_hash String   @db.VarChar(255)
+  full_name     String?  @db.VarChar(255)
+  created_at    DateTime @default(now()) @db.Timestamptz
+  updated_at    DateTime @default(now()) @db.Timestamptz
+
+  incomes       Income[]
+  expenses      Expense[]
+  categories    Category[]
+  budgets       Budget[]
+  receipts      Receipt[]
+  settings      UserSettings?
+  savings_pots  SavingsPot[]
+
+  @@map("users")
+}
+
+model ExchangeRate {
+  id              String   @id @default(uuid()) @db.Uuid
+  rate_date       DateTime @unique @db.Date
+  cop_to_usd      Decimal  @db.Decimal(20, 10)
+  usd_to_cop      Decimal  @db.Decimal(20, 4)
+  created_at      DateTime @default(now()) @db.Timestamptz
+
+  @@index([rate_date(sort: Desc)])
+  @@map("exchange_rates")
+}
+
+model Category {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @unique @db.VarChar(100)
+  icon            String?  @db.VarChar(10)
+  color           String?  @db.VarChar(7)
+  user_id         String?  @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz
+
+  user            User?     @relation(fields: [user_id], references: [id])
+
+  expenses        Expense[]
+  budgets         Budget[]
+
+  @@index([user_id])
+  @@map("categories")
+}
+
+model Income {
+  id                        String   @id @default(uuid()) @db.Uuid
+  amount                    Decimal  @db.Decimal(20, 2)
+  currency                  String   @db.VarChar(3)
+  income_date               DateTime @db.Date
+  name                      String   @db.VarChar(255)
+  notes                     String?  @db.Text
+  exchange_rate_at_creation Decimal? @db.Decimal(20, 4)
+  available_balance         Decimal  @db.Decimal(20, 2)
+  user_id                   String   @db.Uuid
+  created_at                DateTime @default(now()) @db.Timestamptz
+
+  user                      User     @relation(fields: [user_id], references: [id])
+
+  allocations               ExpenseAllocation[]
+  budgets                   Budget[]
+  savings_transactions      SavingsTransaction[]
+
+  @@index([income_date(sort: Desc)])
+  @@index([currency])
+  @@index([available_balance])
+  @@index([user_id])
+  @@map("incomes")
+}
+
+model Expense {
+  id                  String   @id @default(uuid()) @db.Uuid
+  amount              Decimal  @db.Decimal(20, 2)
+  currency            String   @db.VarChar(3)
+  expense_date        DateTime @db.Date
+  category_id         String?  @db.Uuid
+  notes               String?  @db.Text
+  type                String   @default("expense") @db.VarChar(20)
+  original_expense_id String?  @db.Uuid
+  user_id             String   @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+
+  user                User      @relation(fields: [user_id], references: [id])
+
+  category            Category? @relation(fields: [category_id], references: [id])
+  original_expense    Expense?  @relation("ExpenseCorrections", fields: [original_expense_id], references: [id])
+  corrections         Expense[] @relation("ExpenseCorrections")
+  allocations         ExpenseAllocation[]
+  receipts            Receipt[]
+
+  @@index([expense_date(sort: Desc)])
+  @@index([category_id])
+  @@index([type])
+  @@index([user_id])
+  @@map("expenses")
+}
+
+model ExpenseAllocation {
+  id                String   @id @default(uuid()) @db.Uuid
+  expense_id        String   @db.Uuid
+  income_id         String   @db.Uuid
+  amount_allocated  Decimal  @db.Decimal(20, 2)
+  currency          String   @db.VarChar(3)
+  created_at        DateTime @default(now()) @db.Timestamptz
+
+  expense           Expense  @relation(fields: [expense_id], references: [id], onDelete: Cascade)
+  income            Income   @relation(fields: [income_id], references: [id])
+
+  @@index([expense_id])
+  @@index([income_id])
+  @@map("expense_allocations")
+}
+
+model Budget {
+  id                String   @id @default(uuid()) @db.Uuid
+  category_id       String   @db.Uuid
+  income_id         String?  @db.Uuid
+  amount            Decimal  @db.Decimal(20, 2)
+  currency          String   @default("COP") @db.VarChar(3)
+  month             Int
+  year              Int
+  alert_threshold_1 Int      @default(80)
+  alert_threshold_2 Int      @default(100)
+  user_id           String   @db.Uuid
+  created_at        DateTime @default(now()) @db.Timestamptz
+
+  user              User     @relation(fields: [user_id], references: [id])
+
+  category          Category @relation(fields: [category_id], references: [id])
+  income            Income?  @relation(fields: [income_id], references: [id], onDelete: Cascade)
+
+  @@unique([category_id, month, year, income_id], name: "unique_budget")
+  @@index([year, month])
+  @@index([user_id])
+  @@index([income_id])
+  @@map("budgets")
+}
+
+model Receipt {
+  id          String   @id @default(uuid()) @db.Uuid
+  expense_id  String?  @db.Uuid
+  file_path   String   @db.VarChar(500)
+  file_type   String   @db.VarChar(50)
+  ocr_data    Json?
+  user_id     String   @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  user        User     @relation(fields: [user_id], references: [id])
+
+  expense     Expense? @relation(fields: [expense_id], references: [id])
+
+  @@index([expense_id])
+  @@index([user_id])
+  @@map("receipts")
+}
+
+model UserSettings {
+  id                  String   @id @default(uuid()) @db.Uuid
+  suggestions_enabled Boolean  @default(true)
+  default_currency    String?  @default("COP") @db.VarChar(3)
+  preferences         Json?    @default("{}")
+  user_id             String   @unique @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+  updated_at          DateTime @default(now()) @db.Timestamptz
+
+  user                User     @relation(fields: [user_id], references: [id])
+
+  @@map("user_settings")
+}
+
+model SavingsPot {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @db.VarChar(100)
+  target_amount   Decimal? @db.Decimal(20, 2)
+  current_amount  Decimal  @default(0) @db.Decimal(20, 2)
+  currency        String   @db.VarChar(3)
+  color           String?  @default("#10B981") @db.VarChar(7)
+  icon            String?  @default("piggy-bank") @db.VarChar(50)
+  user_id         String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz
+  updated_at      DateTime @default(now()) @db.Timestamptz
+
+  user            User     @relation(fields: [user_id], references: [id])
+
+  transactions    SavingsTransaction[]
+
+  @@index([user_id])
+  @@map("savings_pots")
+}
+
+model SavingsTransaction {
+  id                String   @id @default(uuid()) @db.Uuid
+  pot_id            String   @db.Uuid
+  income_id         String?  @db.Uuid
+  amount            Decimal  @db.Decimal(20, 2)
+  exchange_rate     Decimal? @db.Decimal(20, 4)
+  type              String   @db.VarChar(20)
+  transaction_date  DateTime @default(now()) @db.Timestamptz
+  notes             String?  @db.Text
+
+  pot               SavingsPot @relation(fields: [pot_id], references: [id], onDelete: Cascade)
+  income            Income?    @relation(fields: [income_id], references: [id], onDelete: SetNull)
+
+  @@index([pot_id])
+  @@index([transaction_date(sort: Desc)])
+  @@map("savings_transactions")
+}
